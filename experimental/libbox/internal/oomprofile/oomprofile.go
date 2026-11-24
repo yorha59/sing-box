@@ -18,20 +18,6 @@ type stackRecord struct {
 	Stack []uintptr
 }
 
-type memProfileRecord struct {
-	AllocBytes, FreeBytes     int64
-	AllocObjects, FreeObjects int64
-	Stack                     []uintptr
-}
-
-func (r *memProfileRecord) InUseBytes() int64 {
-	return r.AllocBytes - r.FreeBytes
-}
-
-func (r *memProfileRecord) InUseObjects() int64 {
-	return r.AllocObjects - r.FreeObjects
-}
-
 type blockProfileRecord struct {
 	Count  int64
 	Cycles int64
@@ -92,12 +78,12 @@ func writeAlloc(w io.Writer) error {
 }
 
 func writeHeapInternal(w io.Writer, defaultSampleType string) error {
-	var profile []memProfileRecord
-	n, _ := runtimeMemProfileInternal(nil, true)
+	var profile []runtime.MemProfileRecord
+	n, _ := runtime.MemProfile(nil, true)
 	var ok bool
 	for {
-		profile = make([]memProfileRecord, n+50)
-		n, ok = runtimeMemProfileInternal(profile, true)
+		profile = make([]runtime.MemProfileRecord, n+50)
+		n, ok = runtime.MemProfile(profile, true)
 		if ok {
 			profile = profile[:n]
 			break
@@ -302,7 +288,7 @@ func expandInlinedFrames(dst []uintptr, pcs []uintptr) int {
 	return n
 }
 
-func writeHeapProto(w io.Writer, profile []memProfileRecord, rate int64, defaultSampleType string) error {
+func writeHeapProto(w io.Writer, profile []runtime.MemProfileRecord, rate int64, defaultSampleType string) error {
 	builder := newProfileBuilder(w)
 	builder.pbValueType(tagProfile_PeriodType, "space", "bytes")
 	builder.pb.int64Opt(tagProfile_Period, rate)
@@ -316,10 +302,11 @@ func writeHeapProto(w io.Writer, profile []memProfileRecord, rate int64, default
 
 	values := []int64{0, 0, 0, 0}
 	var locs []uint64
-	for _, record := range profile {
+	for i := range profile {
+		record := &profile[i]
 		hideRuntime := true
 		for range 2 {
-			stk := record.Stack
+			stk := record.Stack()
 			if hideRuntime {
 				for i, addr := range stk {
 					if f := runtime.FuncForPC(addr); f != nil && (strings.HasPrefix(f.Name(), "runtime.") || strings.HasPrefix(f.Name(), "internal/runtime/")) {
