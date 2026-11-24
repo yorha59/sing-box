@@ -52,6 +52,10 @@ func DialParallelNetwork(ctx context.Context, dialer ParallelInterfaceDialer, ne
 		destinationAddresses = []netip.Addr{destination.Addr}
 	}
 
+	if resolver, ok := dialer.(*resolveParallelNetworkDialer); ok && resolver.checkIPRoutes && destination.IsDomain() {
+		destinationAddresses = resolver.directAddresses(ctx, destination, destinationAddresses, strategy, interfaceType, fallbackInterfaceType)
+		dialer = resolver.dialer
+	}
 	if fallbackDelay == 0 {
 		fallbackDelay = N.DefaultFallbackDelay
 	}
@@ -135,6 +139,10 @@ func ListenSerialNetworkPacket(ctx context.Context, dialer N.Dialer, destination
 			panic("invalid usage")
 		}
 		destinationAddresses = []netip.Addr{destination.Addr}
+	}
+	if resolver, ok := dialer.(*resolveParallelNetworkDialer); ok && resolver.checkIPRoutes && destination.IsDomain() {
+		destinationAddresses = resolver.directAddresses(ctx, destination, destinationAddresses, strategy, interfaceType, fallbackInterfaceType)
+		dialer = resolver.dialer
 	}
 	if parallelDialer, isParallel := dialer.(ParallelNetworkDialer); isParallel {
 		return parallelDialer.ListenSerialNetworkPacket(ctx, destination, destinationAddresses, strategy, interfaceType, fallbackInterfaceType, fallbackDelay)

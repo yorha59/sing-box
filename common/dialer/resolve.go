@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -58,6 +59,7 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 				fallbackDelay: fallbackDelay,
 			},
 			parallelDialer,
+			false,
 		}
 	}
 	return &resolveDialer{
@@ -73,7 +75,8 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 
 type resolveParallelNetworkDialer struct {
 	resolveDialer
-	dialer ParallelInterfaceDialer
+	dialer        ParallelInterfaceDialer
+	checkIPRoutes bool
 }
 
 func (d *resolveDialer) initialize() error {
@@ -149,6 +152,13 @@ func (d *resolveDialer) Upstream() any {
 	return d.dialer
 }
 
+func (d *resolveParallelNetworkDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+	if d.checkIPRoutes && destination.IsDomain() {
+		return d.DialParallelInterface(ctx, network, destination, nil, nil, nil, 0)
+	}
+	return d.resolveDialer.DialContext(ctx, network, destination)
+}
+
 func (d *resolveParallelNetworkDialer) DialParallelInterface(ctx context.Context, network string, destination M.Socksaddr, strategy *C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
 	err := d.initialize()
 	if err != nil {
@@ -162,6 +172,7 @@ func (d *resolveParallelNetworkDialer) DialParallelInterface(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
+	addresses = d.directAddresses(ctx, destination, addresses, strategy, interfaceType, fallbackInterfaceType)
 	if fallbackDelay == 0 {
 		fallbackDelay = d.fallbackDelay
 	}
@@ -185,6 +196,7 @@ func (d *resolveParallelNetworkDialer) ListenSerialInterfacePacket(ctx context.C
 	if err != nil {
 		return nil, err
 	}
+	addresses = d.directAddresses(ctx, destination, addresses, strategy, interfaceType, fallbackInterfaceType)
 	if fallbackDelay == 0 {
 		fallbackDelay = d.fallbackDelay
 	}
@@ -193,6 +205,43 @@ func (d *resolveParallelNetworkDialer) ListenSerialInterfacePacket(ctx context.C
 		return nil, err
 	}
 	return bufio.NewNATPacketConn(bufio.NewPacketConn(conn), M.SocksaddrFrom(destinationAddress, destination.Port), destination), nil
+}
+
+func (d *resolveParallelNetworkDialer) directAddresses(ctx context.Context, destination M.Socksaddr, addresses []netip.Addr, strategy *C.NetworkStrategy, interfaceType, fallbackInterfaceType []C.InterfaceType) []netip.Addr {
+	dialer, ok := d.dialer.(*DefaultDialer)
+	if !d.checkIPRoutes || !ok || !destination.IsDomain() {
+		return addresses
+	}
+	ipv4Unavailable, ipv6Unavailable := dialer.outboundIPRoutesUnavailable(strategy, interfaceType, fallbackInterfaceType)
+	filtered := usableDirectAddresses(addresses, ipv4Unavailable, ipv6Unavailable)
+	if len(filtered) != len(addresses) {
+		if factory := service.FromContext[log.Factory](ctx); factory != nil {
+			factory.Logger().DebugContext(ctx, "direct: skipped addresses without an outbound route for ", destination.Fqdn)
+		}
+	}
+	return filtered
+}
+
+func usableDirectAddresses(addresses []netip.Addr, ipv4Unavailable, ipv6Unavailable bool) []netip.Addr {
+	if ipv4Unavailable == ipv6Unavailable {
+		return addresses
+	}
+	hasIPv4 := slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap().Is4() })
+	hasIPv6 := slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap().Is6() })
+	if !hasIPv4 || !hasIPv6 {
+		return addresses
+	}
+	unavailable := func(address netip.Addr) bool {
+		address = address.Unmap()
+		if !address.IsGlobalUnicast() || address.IsPrivate() {
+			return false
+		}
+		return ipv4Unavailable && address.Is4() || ipv6Unavailable && address.Is6()
+	}
+	if !slices.ContainsFunc(addresses, unavailable) {
+		return addresses
+	}
+	return slices.DeleteFunc(slices.Clone(addresses), unavailable)
 }
 
 func (d *resolveParallelNetworkDialer) QueryOptions() adapter.DNSQueryOptions {
