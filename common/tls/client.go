@@ -19,7 +19,10 @@ import (
 	aTLS "github.com/sagernet/sing/common/tls"
 )
 
-var errMissingServerName = E.New("missing server_name or insecure=true")
+var (
+	errMissingServerName         = E.New("missing server_name or insecure=true")
+	errRealityVerificationFailed = E.New("reality verification failed")
+)
 
 func parseTLSSpoofOptions(serverName string, options option.OutboundTLSOptions) (string, tlsspoof.Method, error) {
 	spoof, method, err := tlsspoof.ParseOptions(options.Spoof, options.SpoofMethod)
@@ -145,23 +148,36 @@ func (d *defaultDialer) ListenPacket(ctx context.Context, destination M.Socksadd
 }
 
 func (d *defaultDialer) DialTLSContext(ctx context.Context, destination M.Socksaddr) (Conn, error) {
-	return d.dialContext(ctx, destination, true)
+	tlsConn, err := d.dialContext(ctx, destination, d.config)
+	if err == nil {
+		return tlsConn, nil
+	}
+	var echErr *tls.ECHRejectionError
+	if !errors.As(err, &echErr) || len(echErr.RetryConfigList) == 0 {
+		return nil, err
+	}
+	retryConfig := d.config.Clone()
+	echTarget := retryConfig
+	if kTLSConfig, isKTLS := echTarget.(*KTLSClientConfig); isKTLS {
+		echTarget = kTLSConfig.Config
+	}
+	echConfig, isECH := echTarget.(ECHCapableConfig)
+	if !isECH {
+		return nil, err
+	}
+	echConfig.SetECHConfigList(echErr.RetryConfigList)
+	return d.dialContext(ctx, destination, retryConfig)
 }
 
-func (d *defaultDialer) dialContext(ctx context.Context, destination M.Socksaddr, echRetry bool) (Conn, error) {
+func (d *defaultDialer) dialContext(ctx context.Context, destination M.Socksaddr, config Config) (Conn, error) {
 	conn, err := d.dialer.DialContext(ctx, N.NetworkTCP, destination)
 	if err != nil {
 		return nil, err
 	}
-	tlsConn, err := aTLS.ClientHandshake(ctx, conn, d.config)
+	tlsConn, err := aTLS.ClientHandshake(ctx, conn, config)
 	if err != nil {
-		conn.Close()
-		var echErr *tls.ECHRejectionError
-		if echRetry && errors.As(err, &echErr) && len(echErr.RetryConfigList) > 0 {
-			if echConfig, isECH := d.config.(ECHCapableConfig); isECH {
-				echConfig.SetECHConfigList(echErr.RetryConfigList)
-				return d.dialContext(ctx, destination, false)
-			}
+		if !errors.Is(err, errRealityVerificationFailed) {
+			conn.Close()
 		}
 		return nil, err
 	}

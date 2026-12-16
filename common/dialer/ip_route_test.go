@@ -33,21 +33,21 @@ func TestIPRouteUnavailableTracksInterfaces(t *testing.T) {
 	}{
 		{"2001:db8::1", true}, {"192.0.2.1", false}, {"fd00::1", false}, {"fe80::1", false}, {"::1", false}, {"::ffff:192.0.2.1", false},
 	} {
-		if got := d.IPRouteUnavailable(netip.MustParseAddr(tc.address), nil, nil, nil); got != tc.want {
+		if got := d.IPRouteUnavailable(netip.MustParseAddr(tc.address), nil); got != tc.want {
 			t.Errorf("%s: %v", tc.address, got)
 		}
 	}
 	// A path refresh must take effect without recreating the dialer.
 	n.interfaces[0].IPv6RouteUnavailable = false
 	n.interfaces[0].IPv4RouteUnavailable = true
-	if d.IPRouteUnavailable(netip.MustParseAddr("2001:db8::1"), nil, nil, nil) {
+	if d.IPRouteUnavailable(netip.MustParseAddr("2001:db8::1"), nil) {
 		t.Fatal("stale IPv6 status")
 	}
-	if !d.IPRouteUnavailable(netip.MustParseAddr("::ffff:192.0.2.1"), nil, nil, nil) {
+	if !d.IPRouteUnavailable(netip.MustParseAddr("::ffff:192.0.2.1"), nil) {
 		t.Fatal("IPv4-only failure not detected")
 	}
 	n.interfaces = nil
-	if d.IPRouteUnavailable(netip.MustParseAddr("192.0.2.1"), nil, nil, nil) {
+	if d.IPRouteUnavailable(netip.MustParseAddr("192.0.2.1"), nil) {
 		t.Fatal("unknown interface rejected")
 	}
 	n.interfaces = []adapter.NetworkInterface{
@@ -55,7 +55,7 @@ func TestIPRouteUnavailableTracksInterfaces(t *testing.T) {
 		{Interface: control.Interface{Index: 2}},
 	}
 	hybrid := C.NetworkStrategyHybrid
-	if d.IPRouteUnavailable(netip.MustParseAddr("2001:db8::1"), &hybrid, nil, nil) {
+	if d.IPRouteUnavailable(netip.MustParseAddr("2001:db8::1"), &hybrid) {
 		t.Fatal("usable alternate interface rejected")
 	}
 }
