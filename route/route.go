@@ -496,6 +496,13 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
 	if !isFlowOutbound {
 		return continueResult
 	}
+	if metadata.Network == N.NetworkUDP {
+		if policy, ok := outbound.(interface {
+			RequiresPacketSocket(*adapter.InboundContext) bool
+		}); ok && policy.RequiresPacketSocket(metadata) {
+			return continueResult
+		}
+	}
 	flowAction := flowOutbound.PreMatchFlow(metadata.Network, metadata.Destination.Addr)
 	if flowAction != adapter.PreMatchFlow {
 		return adapter.PreMatchResult{Action: flowAction, Outbound: outbound}

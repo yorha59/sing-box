@@ -22,6 +22,12 @@ func (t *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.
 	return adapter.PreMatchFlow
 }
 
+// The sing-tun flow NAT replaces the source port. Use the socket path
+// when a peer sends its replies to a fixed, negotiated media port.
+func (t *Endpoint) RequiresPacketSocket(metadata *adapter.InboundContext) bool {
+	return mediaPort(metadata, metadata.Destination) != 0
+}
+
 func (t *Endpoint) PortAddresses() (netip.Addr, netip.Addr) {
 	if !t.started.Load() {
 		return netip.Addr{}, netip.Addr{}

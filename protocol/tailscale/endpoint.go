@@ -848,6 +848,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 		}
 		return tcpConn, nil
 	case N.NetworkUDP:
+		localAddr.Port = screenSharingPort(ctx, destination)
 		udpConn, err := gonet.DialUDP(t.stack, &localAddr, &remoteAddr, networkProtocol)
 		if err != nil {
 			return nil, err
@@ -856,6 +857,20 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination 
 	default:
 		return nil, E.Extend(N.ErrUnknownNetwork, network)
 	}
+}
+
+// Apple Screen Sharing sends media to the negotiated port on the peer,
+// even if the initial UDP packet came from an ephemeral port.
+func screenSharingPort(ctx context.Context, destination M.Socksaddr) uint16 {
+	return mediaPort(adapter.ContextFrom(ctx), destination)
+}
+
+func mediaPort(metadata *adapter.InboundContext, destination M.Socksaddr) uint16 {
+	if metadata != nil && metadata.InboundType == C.TypeTun &&
+		destination.Port >= 5900 && destination.Port <= 5902 && metadata.Source.Port == destination.Port {
+		return destination.Port
+	}
+	return 0
 }
 
 func (t *Endpoint) listenPacketWithAddress(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
@@ -883,6 +898,7 @@ func (t *Endpoint) listenPacketWithAddress(ctx context.Context, destination M.So
 		networkProtocol = header.IPv6ProtocolNumber
 		bind.Addr = addressFromAddr(addr6)
 	}
+	bind.Port = screenSharingPort(ctx, destination)
 	udpConn, err := gonet.DialUDP(t.stack, &bind, nil, networkProtocol)
 	if err != nil {
 		return nil, err
