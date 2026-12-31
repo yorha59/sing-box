@@ -453,7 +453,6 @@ func (c *Client) ExchangeAsync(ctx context.Context, transport adapter.DNSTranspo
 }
 
 func (c *Client) Lookup(ctx context.Context, transport adapter.DNSTransport, domain string, options adapter.DNSQueryOptions, responseChecker func(response *dns.Msg) bool) ([]netip.Addr, error) {
-	domain = FqdnToDomain(domain)
 	dnsName := dns.Fqdn(domain)
 	var strategy C.DomainStrategy
 	if options.LookupStrategy != C.DomainStrategyAsIS {
@@ -745,8 +744,7 @@ func (c *Client) exchangeToTransport(ctx context.Context, transport adapter.DNST
 		stripDNSPadding(response)
 		return response, nil
 	}
-	var rcodeError RcodeError
-	if errors.As(err, &rcodeError) {
+	if rcodeError, ok := errors.AsType[RcodeError](err); ok {
 		return FixedResponseStatus(message, int(rcodeError)), nil
 	}
 	return nil, err
@@ -759,8 +757,7 @@ func (c *Client) exchangeToTransportAsync(ctx context.Context, transport adapter
 			callback(response, nil)
 			return
 		}
-		var rcodeError RcodeError
-		if errors.As(err, &rcodeError) {
+		if rcodeError, ok := errors.AsType[RcodeError](err); ok {
 			callback(FixedResponseStatus(message, int(rcodeError)), nil)
 			return
 		}
