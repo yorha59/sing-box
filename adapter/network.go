@@ -91,10 +91,12 @@ func NormalizeWIFIBSSID(bssid string) string {
 
 type NetworkInterface struct {
 	control.Interface
-	Type             C.InterfaceType
-	DNSServers       []string
-	DNSSearchDomains []string
-	Gateways         []netip.Addr
-	Expensive        bool
-	Constrained      bool
+	Type                 C.InterfaceType
+	DNSServers           []string
+	DNSSearchDomains     []string
+	Gateways             []netip.Addr
+	IPv6RouteUnavailable bool
+	IPv4RouteUnavailable bool
+	Expensive            bool
+	Constrained          bool
 }

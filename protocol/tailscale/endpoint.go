@@ -74,6 +74,7 @@ type Endpoint struct {
 	wireGuardDialer   *option.DialerOptions
 	stateDirectory    string
 	systemInterface   bool
+	routeLocal        bool
 	onDemand          bool
 	suspended         atomic.Bool
 	keyAuth           bool
@@ -223,6 +224,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		wireGuardDialer:   options.WireGuardDialer,
 		stateDirectory:    stateDirectory,
 		systemInterface:   options.SystemInterface,
+		routeLocal:        options.RouteLocalConnections,
 		onDemand:          options.OnDemand,
 		keyAuth:           options.AuthKey != "",
 		sshOptions:        options.SSHServer,
@@ -254,6 +256,9 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
 		StackFlow:           tailscaleEndpoint.isStackFlow,
 		InterfaceRoute:      true,
 		Configuration:       device.Configuration{MTU: mtu},
+	}
+	if options.PreserveScreenSharingPorts && !options.SystemInterface {
+		tailscaleEndpoint.deviceOptions.UDPBindPort = screenSharingPort
 	}
 	return tailscaleEndpoint, nil
 }

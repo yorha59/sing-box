@@ -3,10 +3,15 @@ package libbox
 import (
 	"context"
 
+	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/daemon"
 	"github.com/sagernet/sing-box/daemon/vpnclient"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type VPNStatusUpdate struct {
@@ -163,6 +168,26 @@ func (c *CommandClient) callVPN(call func(context.Context, vpnclient.Client) err
 		return err
 	}
 	return call(ctx, api.vpn)
+}
+
+func (c *CommandClient) CancelVPNAuthChallenge(target VPNAuthTarget) error {
+	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
+		request := &daemon.VPNAuthTarget{EndpointTag: target.EndpointTag, ChallengeID: target.ChallengeID}
+		response, err := client.CancelVPNAuthChallenge(ctx, request)
+		if status.Code(err) == codes.Unimplemented {
+			switch target.EndpointType {
+			case C.TypeOpenVPNClient:
+				return client.CancelOpenVPNChallenge(ctx, request)
+			case C.TypeOpenConnect:
+				return client.CancelOpenConnectAuthChallenge(ctx, request)
+			}
+		}
+		return response, err
+	})
+	if err != nil {
+		return E.Cause(err, "cancel vpn authentication challenge")
+	}
+	return nil
 }
 
 func (c *CommandClient) SubmitVPNFormResponse(target VPNAuthTarget, values []VPNFormValue) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -54,6 +55,7 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 				fallbackDelay: fallbackDelay,
 			},
 			parallelDialer,
+			false,
 		}
 	}
 	return &resolveDialer{
@@ -69,7 +71,8 @@ func NewResolveDialer(ctx context.Context, dialer N.Dialer, parallel bool, serve
 
 type resolveParallelNetworkDialer struct {
 	resolveDialer
-	dialer ParallelNetworkDialer
+	dialer        ParallelNetworkDialer
+	checkIPRoutes bool
 }
 
 func (d *resolveDialer) initialize() error {
@@ -168,6 +171,7 @@ func (d *resolveParallelNetworkDialer) DialParallelNetwork(ctx context.Context, 
 			return nil, err
 		}
 	}
+	destinationAddresses = d.directAddresses(ctx, destination, destinationAddresses, strategy)
 	if fallbackDelay == 0 {
 		fallbackDelay = d.fallbackDelay
 	}
@@ -197,5 +201,43 @@ func (d *resolveParallelNetworkDialer) ListenSerialNetworkPacket(ctx context.Con
 			return nil, netip.Addr{}, err
 		}
 	}
+	destinationAddresses = d.directAddresses(ctx, destination, destinationAddresses, strategy)
 	return d.dialer.ListenSerialNetworkPacket(ctx, destination, destinationAddresses, strategy)
+}
+
+func (d *resolveParallelNetworkDialer) directAddresses(ctx context.Context, destination M.Socksaddr, addresses []netip.Addr, strategy *C.NetworkStrategy) []netip.Addr {
+	dialer, ok := d.dialer.(*DefaultDialer)
+	if !d.checkIPRoutes || !ok || !destination.IsDomain() {
+		return addresses
+	}
+	ipv4Unavailable, ipv6Unavailable := dialer.outboundIPRoutesUnavailable(strategy)
+	filtered := usableDirectAddresses(addresses, ipv4Unavailable, ipv6Unavailable)
+	if len(filtered) != len(addresses) {
+		if factory := service.FromContext[log.Factory](ctx); factory != nil {
+			factory.Logger().DebugContext(ctx, "direct: skipped addresses without an outbound route for ", destination.Fqdn)
+		}
+	}
+	return filtered
+}
+
+func usableDirectAddresses(addresses []netip.Addr, ipv4Unavailable, ipv6Unavailable bool) []netip.Addr {
+	if ipv4Unavailable == ipv6Unavailable {
+		return addresses
+	}
+	hasIPv4 := slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap().Is4() })
+	hasIPv6 := slices.ContainsFunc(addresses, func(address netip.Addr) bool { return address.Unmap().Is6() })
+	if !hasIPv4 || !hasIPv6 {
+		return addresses
+	}
+	unavailable := func(address netip.Addr) bool {
+		address = address.Unmap()
+		if !address.IsGlobalUnicast() || address.IsPrivate() {
+			return false
+		}
+		return ipv4Unavailable && address.Is4() || ipv6Unavailable && address.Is6()
+	}
+	if !slices.ContainsFunc(addresses, unavailable) {
+		return addresses
+	}
+	return slices.DeleteFunc(slices.Clone(addresses), unavailable)
 }

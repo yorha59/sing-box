@@ -109,6 +109,10 @@ type NetworkInterface struct {
 	DNSSearchDomain []string
 	Gateway         []string
 	Metered         bool
+
+	// Set only for address families the platform reports as unavailable.
+	IPv6RouteUnavailable bool
+	IPv4RouteUnavailable bool
 }
 
 type WIFIState struct {

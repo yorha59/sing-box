@@ -42,6 +42,7 @@ type Options struct {
 	System              bool
 	Handler             tun.Handler
 	UDPTimeout          time.Duration
+	UDPBindPort         func(ctx context.Context, destination netip.AddrPort) uint16
 	ICMPTimeout         time.Duration
 	UDPMapping          tun.NATMapping
 	UDPFiltering        tun.NATFiltering

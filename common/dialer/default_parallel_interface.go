@@ -244,6 +244,38 @@ func (d *DefaultDialer) serialInterfaceControl(strategy C.NetworkStrategy, selec
 	}
 }
 
+// IPRouteUnavailable reads cached capabilities for the interfaces this dialer
+// would use. It does not probe the destination or change network state.
+func (d *DefaultDialer) IPRouteUnavailable(address netip.Addr, strategy *C.NetworkStrategy) bool {
+	address = address.Unmap()
+	if !address.IsGlobalUnicast() || address.IsPrivate() {
+		return false
+	}
+	ipv4, ipv6 := d.outboundIPRoutesUnavailable(strategy)
+	return address.Is4() && ipv4 || address.Is6() && ipv6
+}
+
+func (d *DefaultDialer) outboundIPRoutesUnavailable(strategy *C.NetworkStrategy) (ipv4, ipv6 bool) {
+	if strategy == nil {
+		strategy = d.networkStrategy
+	}
+	if strategy == nil || d.networkManager == nil {
+		return false, false
+	}
+	primary, fallback, _ := selectInterfaces(d.networkManager, *strategy, d.networkType, d.fallbackNetworkType)
+	if len(primary)+len(fallback) == 0 {
+		return false, false
+	}
+	ipv4, ipv6 = true, true
+	for _, group := range [][]adapter.NetworkInterface{primary, fallback} {
+		for _, iif := range group {
+			ipv4 = ipv4 && iif.IPv4RouteUnavailable
+			ipv6 = ipv6 && iif.IPv6RouteUnavailable
+		}
+	}
+	return ipv4, ipv6
+}
+
 func selectInterfaces(networkManager adapter.NetworkManager, strategy C.NetworkStrategy, interfaceType []C.InterfaceType, fallbackInterfaceType []C.InterfaceType) (primaryInterfaces []adapter.NetworkInterface, fallbackInterfaces []adapter.NetworkInterface, defaultInterface *control.Interface) {
 	interfaces := networkManager.NetworkInterfaces()
 	var myInterfaces []string

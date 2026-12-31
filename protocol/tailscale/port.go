@@ -40,6 +40,28 @@ func (t *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.
 	return adapter.PreMatchFlow
 }
 
+// Screen Sharing sends media back to the negotiated port. Only matching
+// TUN datagrams need a bound socket instead of the flow NAT's ephemeral port.
+func (t *Endpoint) RequiresPacketSocket(metadata *adapter.InboundContext) bool {
+	return t.deviceOptions.UDPBindPort != nil && isScreenSharingUDP(metadata)
+}
+
+func isScreenSharingUDP(metadata *adapter.InboundContext) bool {
+	return metadata != nil && metadata.InboundType == C.TypeTun && metadata.Network == N.NetworkUDP &&
+		metadata.Source.Port == metadata.Destination.Port && metadata.Source.Port >= 5900 && metadata.Source.Port <= 5902
+}
+
+func screenSharingPort(ctx context.Context, destination netip.AddrPort) uint16 {
+	metadata := adapter.ContextFrom(ctx)
+	if !isScreenSharingUDP(metadata) || metadata.Destination.Port != destination.Port() {
+		return 0
+	}
+	if metadata.Destination.IsIP() && metadata.Destination.Addr.Unmap() != destination.Addr().Unmap() {
+		return 0
+	}
+	return destination.Port()
+}
+
 func (t *Endpoint) PortAddresses() (netip.Addr, netip.Addr) {
 	return t.device.PortAddresses()
 }
@@ -77,7 +99,9 @@ func (t *Endpoint) JudgeFlow(network uint8, source netip.AddrPort, destination n
 		return tun.FlowVerdict{Action: tun.ActionAccept}
 	}
 	if t.client.Snapshot().IsLocalAddress(destination.Addr()) {
-		if t.systemInterface {
+		// Hand local traffic to the endpoint stack so inbound rules can check
+		// the original peer before any connection to the host is made.
+		if t.systemInterface || t.routeLocal {
 			return tun.FlowVerdict{Action: tun.ActionAccept}
 		}
 		return adapter.JudgeHostFlow(t.ctx, t.network, t.logger, network, source, destination)

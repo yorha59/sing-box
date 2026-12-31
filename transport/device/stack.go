@@ -123,7 +123,7 @@ func (d *stackDevice) DialContext(ctx context.Context, network string, destinati
 		if err != nil {
 			return nil, err
 		}
-		udpConn, err := d.stack.DialUDP(netip.AddrPortFrom(bind, 0), destination.AddrPort())
+		udpConn, err := d.stack.DialUDP(d.udpBindAddress(ctx, bind, destination), destination.AddrPort())
 		if err != nil {
 			return nil, err
 		}
@@ -140,11 +140,19 @@ func (d *stackDevice) ListenPacket(ctx context.Context, destination M.Socksaddr)
 	if err != nil {
 		return nil, err
 	}
-	udpConn, err := d.stack.ListenUDP(netip.AddrPortFrom(bind, 0))
+	udpConn, err := d.stack.ListenUDP(d.udpBindAddress(ctx, bind, destination))
 	if err != nil {
 		return nil, err
 	}
 	return udpGroup.NewPacketConn(udpConn, false), nil
+}
+
+func (d *stackDevice) udpBindAddress(ctx context.Context, bind netip.Addr, destination M.Socksaddr) netip.AddrPort {
+	var port uint16
+	if selectPort := d.options.UDPBindPort; selectPort != nil {
+		port = selectPort(ctx, destination.AddrPort())
+	}
+	return netip.AddrPortFrom(bind, port)
 }
 
 func (d *stackDevice) bindAddressLocked(destination M.Socksaddr) (netip.Addr, *interrupt.Group, error) {

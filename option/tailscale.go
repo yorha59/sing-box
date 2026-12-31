@@ -40,6 +40,8 @@ type TailscaleEndpointOptions struct {
 	UDPTimeout                 UDPTimeoutCompat                      `json:"udp_timeout,omitempty"`
 	SSHServer                  *TailscaleSSHServerOptions            `json:"ssh_server,omitempty"`
 	TaildropDirectory          string                                `json:"taildrop_directory,omitempty"`
+	RouteLocalConnections      bool                                  `json:"route_local_connections,omitempty"`
+	PreserveScreenSharingPorts bool                                  `json:"preserve_screen_sharing_ports,omitempty"`
 	OnDemand                   bool                                  `json:"on_demand,omitempty"`
 }
 
