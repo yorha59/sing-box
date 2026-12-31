@@ -59,19 +59,20 @@ func TestPreMatchRejectBeforeTCPAccept(t *testing.T) {
 	r := &Router{ctx: context.Background(), logger: log.NewNOPFactory().Logger(), outbound: &preRouteManager{selected: o}, dns: &preRouteDNS{}, dnsTransport: &preRouteTransport{}}
 	source := netip.MustParseAddrPort("[fd00::1]:12345")
 	destination := netip.MustParseAddrPort("[2001:db8::1]:443")
-	verdict := adapter.JudgeFlow(r, "tun", C.TypeTun, uint8(header.TCPProtocolNumber), source, destination, nil)
+	metadata := adapter.InboundContext{Inbound: "tun", InboundType: C.TypeTun}
+	verdict := adapter.JudgeFlow(r, metadata, uint8(header.TCPProtocolNumber), source, destination, nil)
 	if verdict.Action != tun.ActionReject {
 		t.Fatalf("got %v, want reject before stack accepts SYN", verdict.Action)
 	}
 	o.unavailable = false
-	if v := adapter.JudgeFlow(r, "tun", C.TypeTun, uint8(header.TCPProtocolNumber), source, destination, nil); v.Action != tun.ActionAccept {
+	if v := adapter.JudgeFlow(r, metadata, uint8(header.TCPProtocolNumber), source, destination, nil); v.Action != tun.ActionAccept {
 		t.Fatalf("available route: %v", v.Action)
 	}
 	// Sniff must remain a barrier; a later IP rule cannot override SNI routing.
 	o.unavailable = true
 	o.calls = 0
 	r.rules = []adapter.Rule{&preRouteRule{action: &R.RuleActionSniff{}}}
-	if v := adapter.JudgeFlow(r, "tun", C.TypeTun, uint8(header.TCPProtocolNumber), source, destination, nil); v.Action != tun.ActionAccept || o.calls != 0 {
+	if v := adapter.JudgeFlow(r, metadata, uint8(header.TCPProtocolNumber), source, destination, nil); v.Action != tun.ActionAccept || o.calls != 0 {
 		t.Fatal("premature rejection before sniff")
 	}
 	// Explicit per-rule interface selection must reach the route checker.
